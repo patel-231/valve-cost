@@ -1,5 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import { auth, googleProvider } from '../lib/firebase.ts';
 import {
   ensureUserProfileAndSettings,
@@ -20,6 +27,68 @@ import type {
 } from '../types/models.ts';
 import { translate, type Language, type TranslationKey } from '../lib/i18n.ts';
 
+export type SignInMode = 'auto' | 'popup' | 'redirect';
+
+function isInIframe(): boolean {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+function isMobileBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/Android|iPhone|iPad|iPod|IEMobile|Opera Mini|BlackBerry|Mobile/i.test(ua)) {
+    return true;
+  }
+  // Detect modern iPadOS Safari reporting as Macintosh
+  return navigator.maxTouchPoints > 1 && /Macintosh/i.test(ua);
+}
+
+function formatAuthError(err: unknown, lang: Language): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return lang === 'gu'
+        ? `આ ડોમેન (${host}) Firebase માં મંજૂર નથી. Firebase Console → Authentication → Settings → Authorized domains માં "${host}" ઉમેરો.`
+        : `This domain (${host}) is not authorized in Firebase. Add "${host}" in Firebase Console → Authentication → Settings → Authorized domains.`;
+    case 'auth/popup-blocked':
+      return lang === 'gu'
+        ? 'બ્રાઉઝરે લૉગ ઇન પોપઅપ બ્લોક કર્યું છે. નીચેના "ફુલ-પેજ લૉગ ઇન" બટનથી પ્રયાસ કરો.'
+        : 'Your browser blocked the login popup. Please use full-page sign-in below.';
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return lang === 'gu'
+        ? 'લૉગ ઇન વિન્ડો બંધ થઈ ગઈ. ફરી પ્રયાસ કરો.'
+        : 'Sign-in window was closed before finishing. Please try again.';
+    case 'auth/network-request-failed':
+      return lang === 'gu'
+        ? 'ઇન્ટરનેટ કનેક્શન તપાસો અને ફરી પ્રયાસ કરો.'
+        : 'Network error. Please check your internet connection and try again.';
+    case 'auth/web-storage-unsupported':
+    case 'auth/operation-not-supported-in-this-environment':
+      return lang === 'gu'
+        ? 'આ બ્રાઉઝરમાં Google લૉગ ઇન અટકાવાયું છે. કૃપા કરીને Chrome અથવા Safari માં સીધું ખોલો.'
+        : 'This browser view blocks Google sign-in. Please open this site directly in Chrome or Safari.';
+    case 'auth/missing-initial-state':
+      return lang === 'gu'
+        ? 'રીડાયરેક્ટ સત્ર તૂટી ગયું છે. નીચેથી પોપઅપ લૉગ ઇન અજમાવો અથવા Chrome/Safari માં ખોલો.'
+        : 'Browser privacy settings interrupted the redirect. Try popup sign-in below or open directly in Chrome.';
+    default: {
+      const message =
+        err instanceof Error ? err.message : 'Sign-in failed. Please try again.';
+      return message;
+    }
+  }
+}
+
 export interface ToastMessage {
   id: number;
   text: string;
@@ -29,6 +98,9 @@ export interface ToastMessage {
 interface AppContextValue {
   user: User | null;
   authReady: boolean;
+  signingIn: boolean;
+  authError: string | null;
+  clearAuthError: () => void;
   loadingData: boolean;
   dataError: string | null;
   lang: Language;
@@ -51,7 +123,7 @@ interface AppContextValue {
   transportRecords: TransportRecord[];
   costingRecords: CostingRecord[];
   refreshAll: () => Promise<void>;
-  signIn: () => Promise<void>;
+  signIn: (mode?: SignInMode) => Promise<void>;
   logout: () => Promise<void>;
   notify: (text: string, tone?: 'success' | 'error' | 'info') => void;
   toasts: ToastMessage[];
@@ -63,8 +135,14 @@ const AppContext = createContext<AppContextValue | null>(null);
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
   const [loadingData, setLoadingData] = useState(false);
   const [dataError, setDataError] = useState<string | null>(null);
+
+  const clearAuthError = useCallback(() => {
+    setAuthError(null);
+  }, []);
   const [lang, setLangState] = useState<Language>(() => {
     try {
       const saved = window.localStorage.getItem('valvecost_lang');
@@ -180,10 +258,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    let active = true;
+
+    // Complete pending mobile Google sign-in redirect if returning from accounts.google.com
+    getRedirectResult(auth)
+      .then((result) => {
+        if (active && result?.user) {
+          setAuthError(null);
+          setUser(result.user);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        const currentLang: Language = (() => {
+          try {
+            return window.localStorage.getItem('valvecost_lang') === 'gu' ? 'gu' : 'en';
+          } catch {
+            return 'en';
+          }
+        })();
+        setAuthError(formatAuthError(err, currentLang));
+      });
+
     const unsub = onAuthStateChanged(auth, (fbUser) => {
+      if (!active) return;
       setUser(fbUser);
       setAuthReady(true);
-      if (!fbUser) {
+      if (fbUser) {
+        setAuthError(null);
+        setSigningIn(false);
+      } else {
         setSettings(null);
         setMaterials([]);
         setPurchases([]);
@@ -196,7 +300,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setCostingRecords([]);
       }
     });
-    return unsub;
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   useEffect(() => {
@@ -205,14 +312,58 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [authReady, user?.uid, refreshAll]);
 
-  const signIn = useCallback(async () => {
-    try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Sign-in cancelled or failed.';
-      notify(message, 'error');
-    }
-  }, [notify]);
+  const signIn = useCallback(
+    async (mode: SignInMode = 'auto') => {
+      setAuthError(null);
+      setSigningIn(true);
+      const inFrame = isInIframe();
+      const useRedirect =
+        !inFrame && (mode === 'redirect' || (mode === 'auto' && isMobileBrowser()));
+
+      if (useRedirect) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          // Browser is navigating away to Google; keep spinner active until redirect.
+          return;
+        } catch (err) {
+          setAuthError(formatAuthError(err, lang));
+          setSigningIn(false);
+          return;
+        }
+      }
+
+      try {
+        await signInWithPopup(auth, googleProvider);
+        setSigningIn(false);
+      } catch (err) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code || '')
+            : '';
+        // If popup is blocked or unsupported on a standalone browser tab, automatically fall back to full-page redirect.
+        if (
+          !inFrame &&
+          mode === 'auto' &&
+          (code === 'auth/popup-blocked' ||
+            code === 'auth/operation-not-supported-in-this-environment')
+        ) {
+          try {
+            await signInWithRedirect(auth, googleProvider);
+            return;
+          } catch (redirectErr) {
+            setAuthError(formatAuthError(redirectErr, lang));
+            setSigningIn(false);
+            return;
+          }
+        }
+        const message = formatAuthError(err, lang);
+        setAuthError(message);
+        notify(message, 'error');
+        setSigningIn(false);
+      }
+    },
+    [lang, notify]
+  );
 
   const logout = useCallback(async () => {
     await signOut(auth);
@@ -224,6 +375,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         authReady,
+        signingIn,
+        authError,
+        clearAuthError,
         loadingData,
         dataError,
         lang,

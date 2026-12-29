@@ -1,9 +1,9 @@
-import { CheckCircle2, Scale, Calculator, FileSpreadsheet, Layers } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Loader2, Scale, Calculator, FileSpreadsheet, Layers } from 'lucide-react';
 import { useApp } from '../context/AppContext.tsx';
 import { LanguageSwitcher, SpeakButton } from './ui.tsx';
 
 export function AuthScreen() {
-  const { signIn, t } = useApp();
+  const { signIn, signingIn, authError, clearAuthError, lang, t } = useApp();
 
   return (
     <div className="min-h-screen bg-[#f7f8fa] flex flex-col justify-between">
@@ -19,16 +19,18 @@ export function AuthScreen() {
             <LanguageSwitcher />
             <button
               type="button"
-              onClick={() => void signIn()}
-              className="px-4 py-2 text-sm font-medium text-white bg-neutral-900 rounded-lg hover:bg-neutral-800 transition-colors whitespace-nowrap shrink-0"
+              disabled={signingIn}
+              onClick={() => void signIn('auto')}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-neutral-900 rounded-lg hover:bg-neutral-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
             >
+              {signingIn && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               {t('signIn')}
             </button>
           </div>
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto w-full px-6 py-16 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+      <main className="max-w-5xl mx-auto w-full px-6 py-12 sm:py-16 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
         <div className="lg:col-span-7">
           <div className="flex items-start gap-2">
             <h1
@@ -46,13 +48,56 @@ export function AuthScreen() {
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <button
               type="button"
-              onClick={() => void signIn()}
-              className="inline-flex items-center gap-2.5 px-5 py-2.5 text-sm font-medium text-white bg-neutral-900 rounded-lg hover:bg-neutral-800 transition-colors whitespace-nowrap shrink-0"
+              disabled={signingIn}
+              onClick={() => void signIn('auto')}
+              className="inline-flex items-center gap-2.5 px-5 py-2.5 text-sm font-medium text-white bg-neutral-900 rounded-lg hover:bg-neutral-800 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
             >
-              {t('continueWithGoogle')}
+              {signingIn && <Loader2 className="w-4 h-4 animate-spin" />}
+              {signingIn
+                ? lang === 'gu'
+                  ? 'Google ખુલી રહ્યું છે...'
+                  : 'Opening Google...'
+                : t('continueWithGoogle')}
             </button>
             <span className="text-xs text-neutral-500">{t('authMeta')}</span>
           </div>
+
+          {authError && (
+            <div
+              role="alert"
+              className="mt-5 max-w-xl p-4 bg-red-50 border border-red-200 rounded-xl text-xs text-red-900 space-y-2.5"
+            >
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                <p className="leading-relaxed">{authError}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 pl-6">
+                <button
+                  type="button"
+                  disabled={signingIn}
+                  onClick={() => void signIn('redirect')}
+                  className="font-medium underline underline-offset-2 text-red-900 hover:text-red-700"
+                >
+                  {lang === 'gu' ? 'ફુલ-પેજ Google લૉગ ઇન' : 'Try full-page sign-in'}
+                </button>
+                <button
+                  type="button"
+                  disabled={signingIn}
+                  onClick={() => void signIn('popup')}
+                  className="font-medium underline underline-offset-2 text-red-900 hover:text-red-700"
+                >
+                  {lang === 'gu' ? 'પોપઅપથી પ્રયાસ કરો' : 'Try popup sign-in'}
+                </button>
+                <button
+                  type="button"
+                  onClick={clearAuthError}
+                  className="text-red-700 hover:text-red-900 ml-auto"
+                >
+                  {lang === 'gu' ? 'બંધ કરો' : 'Dismiss'}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="lg:col-span-5">
