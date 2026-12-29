@@ -1,0 +1,6 @@
+{
+  "name": "ValveCost Register",
+  "description": "Simple, accurate gram-based valve manufacturing cost calculator and factory register with raw materials, BOM, monthly expense allocation, packaging, transport, and printable costing reports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

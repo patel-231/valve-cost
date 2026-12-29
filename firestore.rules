@@ -1,0 +1,451 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Hardened Primitives ----
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMonthKey(mk) {
+      return mk is string && mk.size() == 7 && mk.matches('^\\d{4}-\\d{2}$');
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isNonNegNum(val) {
+      return (val is int || val is float) && val >= 0;
+    }
+
+    function isOptNonNegNum(data, key) {
+      return !(key in data) || isNonNegNum(data[key]);
+    }
+
+    function isValidBoundedList(val, maxSize) {
+      return val is list && val.size() <= maxSize;
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppSettings(data, userId) {
+      return data.keys().hasAll(['ownerId', 'factoryName', 'defaultAllocationMethod', 'defaultPricingMode', 'defaultProfitPercent', 'gstPercent', 'demoLoaded', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'factoryName', 'ownerName', 'address', 'gstNumber', 'defaultAllocationMethod', 'defaultPricingMode', 'defaultProfitPercent', 'gstPercent', 'demoLoaded', 'updatedAt'])
+        && data.ownerId == userId
+        && data.factoryName is string && data.factoryName.size() <= 120
+        && isOptStr(data, 'ownerName', 120)
+        && isOptStr(data, 'address', 300)
+        && isOptStr(data, 'gstNumber', 40)
+        && (data.defaultAllocationMethod == 'simple' || data.defaultAllocationMethod == 'hourly')
+        && (data.defaultPricingMode == 'margin' || data.defaultPricingMode == 'markup')
+        && isNonNegNum(data.defaultProfitPercent) && data.defaultProfitPercent <= 500
+        && isNonNegNum(data.gstPercent) && data.gstPercent <= 100
+        && data.demoLoaded is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRawMaterial(data, userId) {
+      return data.keys().hasAll(['ownerId', 'code', 'name', 'nameLower', 'category', 'ratePerKg', 'ratePerGram', 'totalPurchasedGrams', 'totalPurchaseValue', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'code', 'name', 'nameLower', 'category', 'grade', 'ratePerKg', 'ratePerGram', 'supplierName', 'lastPurchaseDate', 'totalPurchasedGrams', 'totalPurchaseValue', 'stockGrams', 'notes', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && isNonEmptyStr(data.code, 40)
+        && isNonEmptyStr(data.name, 100)
+        && isNonEmptyStr(data.nameLower, 100)
+        && data.category is string && data.category.size() <= 80
+        && isOptStr(data, 'grade', 80)
+        && isNonNegNum(data.ratePerKg)
+        && isNonNegNum(data.ratePerGram)
+        && isOptStr(data, 'supplierName', 120)
+        && isOptStr(data, 'lastPurchaseDate', 20)
+        && isNonNegNum(data.totalPurchasedGrams)
+        && isNonNegNum(data.totalPurchaseValue)
+        && isOptNonNegNum(data, 'stockGrams')
+        && isOptStr(data, 'notes', 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMaterialPurchase(data, userId) {
+      return data.keys().hasAll(['ownerId', 'materialId', 'purchaseDate', 'quantityKg', 'quantityGrams', 'purchaseAmount', 'extraExpenses', 'effectiveRatePerGram', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'materialId', 'purchaseDate', 'quantityKg', 'quantityGrams', 'purchaseAmount', 'extraExpenses', 'effectiveRatePerGram', 'supplierName', 'notes', 'createdAt'])
+        && data.ownerId == userId
+        && isValidId(data.materialId)
+        && data.purchaseDate is string && data.purchaseDate.size() <= 20
+        && isNonNegNum(data.quantityKg) && data.quantityKg > 0
+        && isNonNegNum(data.quantityGrams) && data.quantityGrams > 0
+        && isNonNegNum(data.purchaseAmount)
+        && isNonNegNum(data.extraExpenses)
+        && isNonNegNum(data.effectiveRatePerGram)
+        && isOptStr(data, 'supplierName', 120)
+        && isOptStr(data, 'notes', 500)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidComponent(data, userId) {
+      return data.keys().hasAll(['ownerId', 'code', 'name', 'category', 'specification', 'standardWeightGrams', 'materials', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'code', 'name', 'category', 'specification', 'standardWeightGrams', 'materials', 'notes', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && isNonEmptyStr(data.code, 40)
+        && isNonEmptyStr(data.name, 120)
+        && data.category is string && data.category.size() <= 80
+        && data.specification is string && data.specification.size() <= 120
+        && isNonNegNum(data.standardWeightGrams)
+        && isValidBoundedList(data.materials, 10)
+        && (data.materials.size() == 0 || data.materials[0] is map)
+        && isOptStr(data, 'notes', 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidValve(data, userId) {
+      return data.keys().hasAll(['ownerId', 'code', 'name', 'model', 'size', 'status', 'bomRevision', 'bomEffectiveDate', 'bomItems', 'bomHistory', 'packagingConfig', 'machineHoursPerValve', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'code', 'name', 'model', 'size', 'status', 'bomRevision', 'bomEffectiveDate', 'bomItems', 'bomHistory', 'packagingConfig', 'machineHoursPerValve', 'weightGramsPerValve', 'notes', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && isNonEmptyStr(data.code, 40)
+        && isNonEmptyStr(data.name, 120)
+        && data.model is string && data.model.size() <= 80
+        && isNonEmptyStr(data.size, 40)
+        && (data.status == 'active' || data.status == 'inactive')
+        && isNonNegNum(data.bomRevision)
+        && data.bomEffectiveDate is string && data.bomEffectiveDate.size() <= 20
+        && isValidBoundedList(data.bomItems, 30)
+        && (data.bomItems.size() == 0 || data.bomItems[0] is map)
+        && isValidBoundedList(data.bomHistory, 10)
+        && (data.bomHistory.size() == 0 || data.bomHistory[0] is map)
+        && data.packagingConfig is map
+        && isNonNegNum(data.machineHoursPerValve)
+        && isOptNonNegNum(data, 'weightGramsPerValve')
+        && isOptStr(data, 'notes', 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProductionRecord(data, userId) {
+      return data.keys().hasAll(['ownerId', 'recordType', 'date', 'monthKey', 'machineName', 'startTime', 'endTime', 'breakMinutes', 'operatingHours', 'totalQty', 'rejectedQty', 'saleableQty', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'recordType', 'date', 'monthKey', 'machineName', 'componentId', 'valveId', 'startTime', 'endTime', 'breakMinutes', 'operatingHours', 'totalQty', 'rejectedQty', 'saleableQty', 'remarks', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && (data.recordType == 'component' || data.recordType == 'assembled')
+        && data.date is string && data.date.size() <= 20
+        && isValidMonthKey(data.monthKey)
+        && data.machineName is string && data.machineName.size() <= 100
+        && isOptStr(data, 'componentId', 128)
+        && isOptStr(data, 'valveId', 128)
+        && data.startTime is string && data.startTime.size() <= 10
+        && data.endTime is string && data.endTime.size() <= 10
+        && isNonNegNum(data.breakMinutes)
+        && isNonNegNum(data.operatingHours)
+        && isNonNegNum(data.totalQty)
+        && isNonNegNum(data.rejectedQty)
+        && isNonNegNum(data.saleableQty)
+        && data.saleableQty <= data.totalQty
+        && isOptStr(data, 'remarks', 400)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMonthlyExpense(data, userId, monthKey) {
+      return data.keys().hasAll(['ownerId', 'monthKey', 'year', 'month', 'electricity', 'labour', 'maintenance', 'rent', 'depreciation', 'other', 'customItems', 'auditTrail', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'monthKey', 'year', 'month', 'electricity', 'labour', 'maintenance', 'rent', 'depreciation', 'other', 'customItems', 'notes', 'auditTrail', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.monthKey == monthKey
+        && isValidMonthKey(data.monthKey)
+        && data.year is int && data.year >= 2000 && data.year <= 2100
+        && data.month is int && data.month >= 1 && data.month <= 12
+        && isNonNegNum(data.electricity)
+        && isNonNegNum(data.labour)
+        && isNonNegNum(data.maintenance)
+        && isNonNegNum(data.rent)
+        && isNonNegNum(data.depreciation)
+        && isNonNegNum(data.other)
+        && isValidBoundedList(data.customItems, 10)
+        && (data.customItems.size() == 0 || data.customItems[0] is map)
+        && isValidBoundedList(data.auditTrail, 15)
+        && (data.auditTrail.size() == 0 || data.auditTrail[0] is map)
+        && isOptStr(data, 'notes', 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidScrapRecord(data, userId) {
+      return data.keys().hasAll(['ownerId', 'code', 'date', 'materialId', 'weightGrams', 'ratePerGram', 'disposition', 'amountReceived', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'code', 'date', 'materialId', 'sourceComponentId', 'weightGrams', 'ratePerGram', 'disposition', 'saleDate', 'amountReceived', 'batchRef', 'notes', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && isNonEmptyStr(data.code, 40)
+        && data.date is string && data.date.size() <= 20
+        && isValidId(data.materialId)
+        && isOptStr(data, 'sourceComponentId', 128)
+        && isNonNegNum(data.weightGrams)
+        && isNonNegNum(data.ratePerGram)
+        && (data.disposition == 'generated' || data.disposition == 'sold' || data.disposition == 'reused')
+        && isOptStr(data, 'saleDate', 20)
+        && isNonNegNum(data.amountReceived)
+        && isOptStr(data, 'batchRef', 80)
+        && isOptStr(data, 'notes', 400)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransportRecord(data, userId) {
+      return data.keys().hasAll(['ownerId', 'date', 'destination', 'totalCost', 'allocationMethod', 'shipmentQty', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'date', 'destination', 'customerRef', 'transportCompany', 'totalCost', 'allocationMethod', 'shipmentQty', 'shipmentWeightKg', 'shipmentVolumeCbm', 'notes', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.date is string && data.date.size() <= 20
+        && isNonEmptyStr(data.destination, 120)
+        && isOptStr(data, 'customerRef', 120)
+        && isOptStr(data, 'transportCompany', 120)
+        && isNonNegNum(data.totalCost)
+        && (data.allocationMethod == 'quantity' || data.allocationMethod == 'weight' || data.allocationMethod == 'volume')
+        && isNonNegNum(data.shipmentQty)
+        && isOptNonNegNum(data, 'shipmentWeightKg')
+        && isOptNonNegNum(data, 'shipmentVolumeCbm')
+        && isOptStr(data, 'notes', 400)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCostingRecord(data, userId) {
+      return data.keys().hasAll(['ownerId', 'valveId', 'monthKey', 'status', 'allocationMethod', 'pricingMode', 'profitPercent', 'gstPercent', 'snapshot', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'valveId', 'monthKey', 'status', 'allocationMethod', 'transportId', 'pricingMode', 'profitPercent', 'gstPercent', 'manualOverrideReason', 'snapshot', 'createdAt', 'updatedAt', 'finalizedAt'])
+        && data.ownerId == userId
+        && isValidId(data.valveId)
+        && isValidMonthKey(data.monthKey)
+        && (data.status == 'draft' || data.status == 'finalized')
+        && (data.allocationMethod == 'simple' || data.allocationMethod == 'hourly')
+        && isOptStr(data, 'transportId', 128)
+        && (data.pricingMode == 'margin' || data.pricingMode == 'markup')
+        && isNonNegNum(data.profitPercent) && data.profitPercent <= 500
+        && isNonNegNum(data.gstPercent) && data.gstPercent <= 100
+        && isOptStr(data, 'manualOverrideReason', 400)
+        && data.snapshot is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('finalizedAt' in data) || data.finalizedAt is timestamp);
+    }
+
+    // ---- Owner Root Document (PII isolated to owner) ----
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerified() && isOwner(userId) && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isOwner(userId) && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'updatedAt']);
+      allow delete: if false;
+
+      // ---- App Settings ----
+      match /settings/{settingId} {
+        allow get: if isOwner(userId) && settingId == 'app';
+        allow list: if false;
+        allow create: if isVerified() && isOwner(userId) && settingId == 'app'
+          && isValidAppSettings(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isOwner(userId) && settingId == 'app'
+          && isValidAppSettings(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['factoryName', 'ownerName', 'address', 'gstNumber', 'defaultAllocationMethod', 'defaultPricingMode', 'defaultProfitPercent', 'gstPercent', 'demoLoaded', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      // ---- Raw Materials ----
+      match /rawMaterials/{materialId} {
+        allow get: if isOwner(userId) && isValidId(materialId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerified() && isOwner(userId) && isValidId(materialId)
+          && isValidRawMaterial(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isOwner(userId) && isValidId(materialId)
+          && isValidRawMaterial(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'nameLower', 'category', 'grade', 'ratePerKg', 'ratePerGram', 'supplierName', 'lastPurchaseDate', 'totalPurchasedGrams', 'totalPurchaseValue', 'stockGrams', 'notes', 'updatedAt']);
+        allow delete: if isVerified() && isOwner(userId) && isValidId(materialId);
+      }
+
+      // ---- Material Purchases (append-only audit history) ----
+      match /materialPurchases/{purchaseId} {
+        allow get: if isOwner(userId) && isValidId(purchaseId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerified() && isOwner(userId) && isValidId(purchaseId)
+          && isValidMaterialPurchase(incoming(), userId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId)/rawMaterials/$(incoming().materialId));
+        allow update: if false;
+        allow delete: if isVerified() && isOwner(userId) && isValidId(purchaseId);
+      }
+
+      // ---- Components ----
+      match /components/{componentId} {
+        allow get: if isOwner(userId) && isValidId(componentId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerified() && isOwner(userId) && isValidId(componentId)
+          && isValidComponent(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isOwner(userId) && isValidId(componentId)
+          && isValidComponent(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'category', 'specification', 'standardWeightGrams', 'materials', 'notes', 'updatedAt']);
+        allow delete: if isVerified() && isOwner(userId) && isValidId(componentId);
+      }
+
+      // ---- Valves & BOM ----
+      match /valves/{valveId} {
+        allow get: if isOwner(userId) && isValidId(valveId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerified() && isOwner(userId) && isValidId(valveId)
+          && isValidValve(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isOwner(userId) && isValidId(valveId)
+          && isValidValve(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'model', 'size', 'status', 'bomRevision', 'bomEffectiveDate', 'bomItems', 'bomHistory', 'packagingConfig', 'machineHoursPerValve', 'weightGramsPerValve', 'notes', 'updatedAt']);
+        allow delete: if isVerified() && isOwner(userId) && isValidId(valveId);
+      }
+
+      // ---- Production Records ----
+      match /productionRecords/{recordId} {
+        allow get: if isOwner(userId) && isValidId(recordId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerified() && isOwner(userId) && isValidId(recordId)
+          && isValidProductionRecord(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isOwner(userId) && isValidId(recordId)
+          && isValidProductionRecord(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['recordType', 'date', 'monthKey', 'machineName', 'componentId', 'valveId', 'startTime', 'endTime', 'breakMinutes', 'operatingHours', 'totalQty', 'rejectedQty', 'saleableQty', 'remarks', 'updatedAt']);
+        allow delete: if isVerified() && isOwner(userId) && isValidId(recordId);
+      }
+
+      // ---- Monthly Factory Expenses (keyed by YYYY-MM) ----
+      match /monthlyExpenses/{monthKey} {
+        allow get: if isOwner(userId) && isValidMonthKey(monthKey);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerified() && isOwner(userId) && isValidMonthKey(monthKey)
+          && isValidMonthlyExpense(incoming(), userId, monthKey)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isOwner(userId) && isValidMonthKey(monthKey)
+          && isValidMonthlyExpense(incoming(), userId, monthKey)
+          && incoming().ownerId == existing().ownerId
+          && incoming().monthKey == existing().monthKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['electricity', 'labour', 'maintenance', 'rent', 'depreciation', 'other', 'customItems', 'notes', 'auditTrail', 'updatedAt']);
+        allow delete: if isVerified() && isOwner(userId) && isValidMonthKey(monthKey);
+      }
+
+      // ---- Scrap Register ----
+      match /scrapRecords/{scrapId} {
+        allow get: if isOwner(userId) && isValidId(scrapId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerified() && isOwner(userId) && isValidId(scrapId)
+          && isValidScrapRecord(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isOwner(userId) && isValidId(scrapId)
+          && isValidScrapRecord(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'date', 'materialId', 'sourceComponentId', 'weightGrams', 'ratePerGram', 'disposition', 'saleDate', 'amountReceived', 'batchRef', 'notes', 'updatedAt']);
+        allow delete: if isVerified() && isOwner(userId) && isValidId(scrapId);
+      }
+
+      // ---- Transportation Register ----
+      match /transportRecords/{transportId} {
+        allow get: if isOwner(userId) && isValidId(transportId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerified() && isOwner(userId) && isValidId(transportId)
+          && isValidTransportRecord(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isOwner(userId) && isValidId(transportId)
+          && isValidTransportRecord(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['date', 'destination', 'customerRef', 'transportCompany', 'totalCost', 'allocationMethod', 'shipmentQty', 'shipmentWeightKg', 'shipmentVolumeCbm', 'notes', 'updatedAt']);
+        allow delete: if isVerified() && isOwner(userId) && isValidId(transportId);
+      }
+
+      // ---- Costing Records (Terminal lock on status == 'finalized') ----
+      match /costingRecords/{costingId} {
+        allow get: if isOwner(userId) && isValidId(costingId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerified() && isOwner(userId) && isValidId(costingId)
+          && isValidCostingRecord(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (incoming().status != 'finalized' || incoming().finalizedAt == request.time);
+        allow update: if isVerified() && isOwner(userId) && isValidId(costingId)
+          && isValidCostingRecord(incoming(), userId)
+          && existing().status == 'draft'
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (incoming().status == 'draft' && incoming().diff(existing()).affectedKeys().hasOnly(['valveId', 'monthKey', 'allocationMethod', 'transportId', 'pricingMode', 'profitPercent', 'gstPercent', 'manualOverrideReason', 'snapshot', 'updatedAt'])) ||
+            (incoming().status == 'finalized' && incoming().finalizedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['valveId', 'monthKey', 'status', 'allocationMethod', 'transportId', 'pricingMode', 'profitPercent', 'gstPercent', 'manualOverrideReason', 'snapshot', 'updatedAt', 'finalizedAt']))
+          );
+        allow delete: if isVerified() && isOwner(userId) && isValidId(costingId)
+          && existing().status == 'draft';
+      }
+    }
+  }
+}

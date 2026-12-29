@@ -1,0 +1,280 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated factory owner profile and PII isolation root document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Factory-wide costing defaults and company report header details.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "factoryName": { "type": "string", "maxLength": 120 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 300 },
+        "gstNumber": { "type": "string", "maxLength": 40 },
+        "defaultAllocationMethod": { "type": "string", "enum": ["simple", "hourly"] },
+        "defaultPricingMode": { "type": "string", "enum": ["margin", "markup"] },
+        "defaultProfitPercent": { "type": "number" },
+        "gstPercent": { "type": "number" },
+        "demoLoaded": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "factoryName", "defaultAllocationMethod", "defaultPricingMode", "defaultProfitPercent", "gstPercent", "demoLoaded", "updatedAt"]
+    },
+    "RawMaterial": {
+      "title": "RawMaterial",
+      "description": "Master raw material record storing purchase rates and weighted-average rate per gram.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 100 },
+        "nameLower": { "type": "string", "maxLength": 100 },
+        "category": { "type": "string", "maxLength": 80 },
+        "grade": { "type": "string", "maxLength": 80 },
+        "ratePerKg": { "type": "number" },
+        "ratePerGram": { "type": "number" },
+        "supplierName": { "type": "string", "maxLength": 120 },
+        "lastPurchaseDate": { "type": "string", "maxLength": 20 },
+        "totalPurchasedGrams": { "type": "number" },
+        "totalPurchaseValue": { "type": "number" },
+        "stockGrams": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "code", "name", "nameLower", "category", "ratePerKg", "ratePerGram", "totalPurchasedGrams", "totalPurchaseValue", "createdAt", "updatedAt"]
+    },
+    "MaterialPurchase": {
+      "title": "MaterialPurchase",
+      "description": "Historical raw material purchase entry in KG converted automatically to grams.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "materialId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "purchaseDate": { "type": "string", "maxLength": 20 },
+        "quantityKg": { "type": "number" },
+        "quantityGrams": { "type": "number" },
+        "purchaseAmount": { "type": "number" },
+        "extraExpenses": { "type": "number" },
+        "effectiveRatePerGram": { "type": "number" },
+        "supplierName": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "materialId", "purchaseDate", "quantityKg", "quantityGrams", "purchaseAmount", "extraExpenses", "effectiveRatePerGram", "createdAt"]
+    },
+    "Component": {
+      "title": "Component",
+      "description": "Manufactured valve component with gram-based raw material inputs and scrap parameters.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 80 },
+        "specification": { "type": "string", "maxLength": 120 },
+        "standardWeightGrams": { "type": "number" },
+        "materials": { "type": "array", "description": "Bounded max 10 raw material allocations per component." },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "code", "name", "category", "specification", "standardWeightGrams", "materials", "createdAt", "updatedAt"]
+    },
+    "Valve": {
+      "title": "Valve",
+      "description": "Finished valve model/size with BOM, revision history, and 3-level packaging setup.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 120 },
+        "model": { "type": "string", "maxLength": 80 },
+        "size": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "bomRevision": { "type": "number" },
+        "bomEffectiveDate": { "type": "string", "maxLength": 20 },
+        "bomItems": { "type": "array", "description": "Bounded max 30 component rows." },
+        "bomHistory": { "type": "array", "description": "Bounded max 10 revision snapshots." },
+        "packagingConfig": { "type": "object" },
+        "machineHoursPerValve": { "type": "number" },
+        "weightGramsPerValve": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "code", "name", "model", "size", "status", "bomRevision", "bomEffectiveDate", "bomItems", "bomHistory", "packagingConfig", "machineHoursPerValve", "createdAt", "updatedAt"]
+    },
+    "ProductionRecord": {
+      "title": "ProductionRecord",
+      "description": "Daily machine production record for either components or assembled valves.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recordType": { "type": "string", "enum": ["component", "assembled"] },
+        "date": { "type": "string", "maxLength": 20 },
+        "monthKey": { "type": "string", "maxLength": 7, "pattern": "^\\d{4}-\\d{2}$" },
+        "machineName": { "type": "string", "maxLength": 100 },
+        "componentId": { "type": "string", "maxLength": 128 },
+        "valveId": { "type": "string", "maxLength": 128 },
+        "startTime": { "type": "string", "maxLength": 10 },
+        "endTime": { "type": "string", "maxLength": 10 },
+        "breakMinutes": { "type": "number" },
+        "operatingHours": { "type": "number" },
+        "totalQty": { "type": "number" },
+        "rejectedQty": { "type": "number" },
+        "saleableQty": { "type": "number" },
+        "remarks": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "recordType", "date", "monthKey", "machineName", "startTime", "endTime", "breakMinutes", "operatingHours", "totalQty", "rejectedQty", "saleableQty", "createdAt", "updatedAt"]
+    },
+    "MonthlyExpense": {
+      "title": "MonthlyExpense",
+      "description": "Monthly factory overhead entered once per YYYY-MM month key.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "monthKey": { "type": "string", "maxLength": 7, "pattern": "^\\d{4}-\\d{2}$" },
+        "year": { "type": "number" },
+        "month": { "type": "number" },
+        "electricity": { "type": "number" },
+        "labour": { "type": "number" },
+        "maintenance": { "type": "number" },
+        "rent": { "type": "number" },
+        "depreciation": { "type": "number" },
+        "other": { "type": "number" },
+        "customItems": { "type": "array", "description": "Bounded max 10 custom expense rows." },
+        "notes": { "type": "string", "maxLength": 500 },
+        "auditTrail": { "type": "array", "description": "Bounded max 15 change entries." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "monthKey", "year", "month", "electricity", "labour", "maintenance", "rent", "depreciation", "other", "customItems", "auditTrail", "createdAt", "updatedAt"]
+    },
+    "ScrapRecord": {
+      "title": "ScrapRecord",
+      "description": "Scrap generated, sold, or reused by raw material in grams.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 40 },
+        "date": { "type": "string", "maxLength": 20 },
+        "materialId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sourceComponentId": { "type": "string", "maxLength": 128 },
+        "weightGrams": { "type": "number" },
+        "ratePerGram": { "type": "number" },
+        "disposition": { "type": "string", "enum": ["generated", "sold", "reused"] },
+        "saleDate": { "type": "string", "maxLength": 20 },
+        "amountReceived": { "type": "number" },
+        "batchRef": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "code", "date", "materialId", "weightGrams", "ratePerGram", "disposition", "amountReceived", "createdAt", "updatedAt"]
+    },
+    "TransportRecord": {
+      "title": "TransportRecord",
+      "description": "Destination-based transportation shipment record with allocation method.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 20 },
+        "destination": { "type": "string", "maxLength": 120 },
+        "customerRef": { "type": "string", "maxLength": 120 },
+        "transportCompany": { "type": "string", "maxLength": 120 },
+        "totalCost": { "type": "number" },
+        "allocationMethod": { "type": "string", "enum": ["quantity", "weight", "volume"] },
+        "shipmentQty": { "type": "number" },
+        "shipmentWeightKg": { "type": "number" },
+        "shipmentVolumeCbm": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "date", "destination", "totalCost", "allocationMethod", "shipmentQty", "createdAt", "updatedAt"]
+    },
+    "CostingRecord": {
+      "title": "CostingRecord",
+      "description": "Draft or permanently finalized valve costing snapshot preserved for historical auditing.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "valveId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "monthKey": { "type": "string", "maxLength": 7, "pattern": "^\\d{4}-\\d{2}$" },
+        "status": { "type": "string", "enum": ["draft", "finalized"] },
+        "allocationMethod": { "type": "string", "enum": ["simple", "hourly"] },
+        "transportId": { "type": "string", "maxLength": 128 },
+        "pricingMode": { "type": "string", "enum": ["margin", "markup"] },
+        "profitPercent": { "type": "number" },
+        "gstPercent": { "type": "number" },
+        "manualOverrideReason": { "type": "string", "maxLength": 400 },
+        "snapshot": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "finalizedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "valveId", "monthKey", "status", "allocationMethod", "pricingMode", "profitPercent", "gstPercent", "snapshot", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Owner profile document storing authenticated user info."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "AppSettings" },
+      "description": "Factory settings document (app)."
+    },
+    "/users/{userId}/rawMaterials/{materialId}": {
+      "schema": { "$ref": "RawMaterial" },
+      "description": "Owner-scoped raw material register."
+    },
+    "/users/{userId}/materialPurchases/{purchaseId}": {
+      "schema": { "$ref": "MaterialPurchase" },
+      "description": "Owner-scoped raw material purchase history."
+    },
+    "/users/{userId}/components/{componentId}": {
+      "schema": { "$ref": "Component" },
+      "description": "Owner-scoped manufactured component master list."
+    },
+    "/users/{userId}/valves/{valveId}": {
+      "schema": { "$ref": "Valve" },
+      "description": "Owner-scoped valve product master, BOM, and packaging config."
+    },
+    "/users/{userId}/productionRecords/{recordId}": {
+      "schema": { "$ref": "ProductionRecord" },
+      "description": "Owner-scoped daily machine and assembled valve production records."
+    },
+    "/users/{userId}/monthlyExpenses/{monthKey}": {
+      "schema": { "$ref": "MonthlyExpense" },
+      "description": "Owner-scoped monthly factory overhead keyed by YYYY-MM."
+    },
+    "/users/{userId}/scrapRecords/{scrapId}": {
+      "schema": { "$ref": "ScrapRecord" },
+      "description": "Owner-scoped scrap generation, sale, and reuse records."
+    },
+    "/users/{userId}/transportRecords/{transportId}": {
+      "schema": { "$ref": "TransportRecord" },
+      "description": "Owner-scoped destination transportation logs."
+    },
+    "/users/{userId}/costingRecords/{costingId}": {
+      "schema": { "$ref": "CostingRecord" },
+      "description": "Owner-scoped draft and immutable finalized costing snapshots."
+    }
+  }
+}
